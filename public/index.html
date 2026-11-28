@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
-  <link rel="stylesheet" href="style.css?v=2026-11-21d" />
+  <link rel="stylesheet" href="style.css?v=2026-11-28a" />
 </head>
 <body>
   <div id="flash" aria-hidden="true"></div>
@@ -70,6 +70,7 @@
         </button>
         <span id="role-badge" class="badge"></span>
         <button id="host-badge" class="badge host" title="This device is the server for this room – tap for options" hidden>📡 Hosting</button>
+        <button id="btn-mapview" class="btn small mapview-btn" title="Show the map full size" hidden>🗺️ Map view</button>
         <span id="conn" class="conn" title="Connection"></span>
       </div>
       <div class="top-actions">
@@ -103,6 +104,14 @@
       <button id="tb-library" class="btn small">📚 Monsters</button>
       <button id="tb-map" class="btn small" aria-expanded="false">🗺️ Map</button>
       <button id="tb-music" class="btn small" aria-expanded="false">🎵 Music</button>
+      <label class="tb-table-view" title="What the table display shows">
+        <span>📺 Table:</span>
+        <select id="tb-table-view">
+          <option value="auto">Auto (map out of combat)</option>
+          <option value="battle">⚔️ Battle view</option>
+          <option value="map">🗺️ Map view</option>
+        </select>
+      </label>
     </nav>
 
     <!-- map (DM: set + draw; players: look, out of combat) -->
@@ -124,6 +133,19 @@
       </form>
       <p id="map-hint" class="muted small" hidden>Paste a link to a map image or website, <strong>or upload a picture</strong> (e.g. a screenshot of the map). It shows on the table display, and on players' phones while not in combat. Turn on ✏️ Pen to draw on it – your drawings appear on every screen. Many map websites (e.g. Map Genie) don't allow being shown inside other apps: then take a screenshot and upload it.</p>
       <div id="map-panel-view"></div>
+    </section>
+
+    <!-- ===================== MAP VIEW (any device) ===================== -->
+    <section id="map-view" class="map-view" aria-label="Map view" hidden>
+      <header class="mv-bar">
+        <strong class="mv-title">🗺️ Map</strong>
+        <span id="mv-turn" class="mv-turn"></span>
+        <span class="spacer"></span>
+        <span id="mv-room" class="mv-room"></span>
+        <button id="mv-battle" class="btn small" type="button" hidden>⚔️ Battle view</button>
+        <button id="mv-close" class="btn small" type="button" hidden>✕ Close</button>
+      </header>
+      <div id="mv-body" class="mv-body"></div>
     </section>
 
     <!-- ===================== TABLE DISPLAY (tablet) ===================== -->
@@ -499,12 +521,12 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=2026-11-21d"></script>
+  <script src="config.js?v=2026-11-28a"></script>
   <script src="vendor/peerjs.min.js"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="shared/rooms.js?v=2026-11-21d"></script>
-  <script src="shared/hub.js?v=2026-11-21d"></script>
-  <script src="net.js?v=2026-11-21d"></script>
-  <script src="app.js?v=2026-11-21d"></script>
+  <script src="shared/rooms.js?v=2026-11-28a"></script>
+  <script src="shared/hub.js?v=2026-11-28a"></script>
+  <script src="net.js?v=2026-11-28a"></script>
+  <script src="app.js?v=2026-11-28a"></script>
 </body>
 </html>
