@@ -96,6 +96,7 @@
         game.addStroke(room, conn.clientId, p);
       },
       'map:draft': (conn, p, room) => game.setDraft(room, conn.clientId, p),
+      'display:view': (conn, p, room) => game.setDisplayView(room, conn.clientId, p),
       /** Upload a map image in chunks: { id, index, total, data }. The map changes when the last chunk arrives. */
       'map:upload'(conn, { id, index, total, data }, room) {
         const member = game.getMember(room, conn.clientId);

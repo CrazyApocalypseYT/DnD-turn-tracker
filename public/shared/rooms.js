@@ -1122,6 +1122,21 @@ function clearStrokes(room, clientId) {
   touch(room);
 }
 
+const DISPLAY_VIEWS = ['auto', 'battle', 'map'];
+
+/**
+ * What the table display shows: 'battle' (the battle board), 'map' (the map
+ * view), or 'auto' (the map out of combat when one is shared, the battle board
+ * otherwise). The DM or the table display itself can change it.
+ */
+function setDisplayView(room, clientId, { view } = {}) {
+  const member = getMember(room, clientId);
+  if (member.role !== 'dm' && member.role !== 'screen') throw new GameError('Only the DM (or the table display) can change what the table shows.');
+  if (!DISPLAY_VIEWS.includes(view)) throw new GameError('Unknown view.');
+  room.settings.displayView = view;
+  touch(room);
+}
+
 function updateSettings(room, clientId, settings = {}) {
   const member = getMember(room, clientId);
   requireDm(member);
@@ -1224,7 +1239,7 @@ function viewFor(room, clientId, isOnline = () => false) {
       : { url: '', kind: 'page', strokes: [] },
     canMap: me.role === 'dm' || me.role === 'screen',
     yourTurn,
-    settings: { ...room.settings },
+    settings: { ...room.settings, displayView: room.settings.displayView || 'auto' },
     log: room.log
       .map((l) => ({ t: l.t, text: isDm && l.dm ? l.dm : l.text }))
       .filter((l) => l.text)
@@ -1259,6 +1274,7 @@ return {
   setMap,
   addStroke,
   setDraft,
+  setDisplayView,
   setMapImage,
   mapImageChunk,
   MAP_IMAGE,

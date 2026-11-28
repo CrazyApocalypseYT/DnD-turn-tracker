@@ -559,3 +559,15 @@ test('map image upload in chunks through the hub; every device can download it; 
   assert.equal(bad.ok, false);
   assert.match(bad.error, /not a supported image/);
 });
+
+test('what the table display shows (auto / battle / map) is set by the DM or the display', () => {
+  const room = setup();
+  g.joinRoom(room, 'tab', 'Table', undefined, { screen: true });
+  assert.equal(g.viewFor(room, 'tab').settings.displayView, 'auto', 'auto by default');
+  g.setDisplayView(room, 'dm-secret', { view: 'map' });
+  assert.equal(g.viewFor(room, 'p1').settings.displayView, 'map');
+  g.setDisplayView(room, 'tab', { view: 'battle' });
+  assert.equal(g.viewFor(room, 'tab').settings.displayView, 'battle');
+  assert.throws(() => g.setDisplayView(room, 'p1', { view: 'map' }), /Only the DM/);
+  assert.throws(() => g.setDisplayView(room, 'dm-secret', { view: 'cinema' }), /Unknown view/);
+});

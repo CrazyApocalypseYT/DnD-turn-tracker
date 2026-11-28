@@ -625,3 +625,50 @@ button.badge.host { font: inherit; font-size: 0.75rem; font-weight: 700; color: 
 .map-upload-btn { grid-column: 1 / -1; justify-content: center; }
 .display-map-btns { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.3rem; }
 .map-tools a.btn { text-decoration: none; }
+
+/* ======================= map view (map filling the screen) ======================= */
+.map-zoom { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.map-stage.pannable { touch-action: none; cursor: zoom-in; }
+.map-stage.pannable.zoomed { cursor: grab; }
+.map-stage.pannable.zoomed:active { cursor: grabbing; }
+.map-zoom-tools { display: inline-flex; gap: 0.25rem; align-items: center; }
+.zoom-label { min-width: 3.2rem; text-align: center; font-weight: 700; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.mapview-btn { white-space: nowrap; }
+
+body.map-view-open { overflow: hidden; }
+.map-view {
+  position: fixed; inset: 0; z-index: 40; background: var(--bg);
+  display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
+}
+.mv-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.mv-title { font-size: 1.1rem; }
+.mv-turn { font-weight: 800; padding: 0.3rem 0.75rem; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); }
+.mv-turn.ally { border-color: var(--pc); }
+.mv-turn.enemy { border-color: var(--enemy); color: #ffb3b3; }
+.mv-turn.rolling { border-color: var(--accent); color: #ffd98a; }
+.mv-turn.mine { background: var(--turn-green); border-color: #7dffa6; color: #fff; animation: nudge 1.6s ease-in-out infinite; }
+.mv-room { font-weight: 800; letter-spacing: 0.15em; color: var(--muted); }
+.mv-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.map-view .map-wrap { gap: 0.5rem; }
+/* biggest 16:9 box that fits (16:9 everywhere keeps drawings lined up between devices) */
+.map-view .map-stage { width: min(100%, calc((100vh - 8.5rem) * 16 / 9)); margin: 0 auto; }
+.map-view .map-tools { justify-content: center; }
+.map-view .map-note { text-align: center; }
+@media (max-width: 600px) and (orientation: portrait) {
+  .map-view .mv-body::after { content: "Tip: turn the phone sideways for a bigger map."; text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 0.5rem; }
+}
+.tb-table-view { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; font-weight: 700; flex: 1 1 100%; }
+.tb-table-view select { width: auto; flex: 1; padding: 0.35rem 0.5rem; }
+/* short screens (a phone held sideways): tools in a column beside the map, slimmer top strip */
+@media (max-height: 520px) {
+  .map-view { padding-top: 0.3rem; gap: 0.3rem; }
+  .map-view .mv-title { display: none; }
+  .map-view .mv-turn { padding: 0.15rem 0.6rem; font-size: 0.85rem; }
+  .map-view .mv-bar .btn { padding: 0.25rem 0.6rem; }
+  .map-view .map-wrap { flex-direction: row; align-items: center; justify-content: center; }
+  .map-view .map-stage { width: min(calc(100% - 5rem), calc((100vh - 3.2rem) * 16 / 9)); margin: 0; }
+  .map-view .map-tools { flex-direction: column; flex-wrap: wrap; max-height: calc(100vh - 3.2rem); align-content: flex-start; }
+  .map-view .map-zoom-tools, .map-view .map-draw-tools { flex-direction: column; }
+  .map-view .map-note { display: none; }
+}
+.map-frame img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }

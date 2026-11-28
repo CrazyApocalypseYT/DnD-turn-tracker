@@ -345,6 +345,9 @@
     $('#net-status').hidden = true;
     stopMusic();
     $('#music-dock').hidden = true;
+    mapViewOpen = false;
+    $('#map-view').hidden = true;
+    document.body.classList.remove('map-view-open');
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   }
 
@@ -499,6 +502,7 @@
     renderDisplay();
     renderBossBar($('#boss-bar'), { big: false });
     renderMap();
+    renderMapView();
     renderMusic();
     renderConditionsDialog();
     renderMembers();
@@ -1214,7 +1218,12 @@
   }
 
   /** A 16:9 map box (website or image) with a drawing layer on top. */
-  function createMapView() {
+  /**
+   * @param {object} [opts]
+   * @param {boolean} [opts.zoomable] pinch / wheel / button zoom and drag to pan (pictures only;
+   *   websites keep their own zoom). The pen layer zooms with the picture, so drawings stay in place.
+   */
+  function createMapView(opts = {}) {
     let pen = false;
     let color = 'red';
     let width = 2;
@@ -1226,7 +1235,8 @@
 
     const frame = h('div', { class: 'map-frame' });
     const canvas = h('canvas', { class: 'map-ink' });
-    const stage = h('div', { class: 'map-stage' }, frame, canvas);
+    const zoomLayer = h('div', { class: 'map-zoom' }, frame, canvas);
+    const stage = h('div', { class: 'map-stage' }, zoomLayer);
     const penBtn = h('button', { type: 'button', class: 'btn ghost small', title: 'Draw on the map' }, '✏️ Pen');
     const colorBtns = Object.keys(PEN_COLORS).map((c) => h('button', {
       type: 'button', class: `pen-color${c === color ? ' active' : ''}`, style: `background:${PEN_COLORS[c]}`, title: c, 'aria-label': `${c} pen`,
@@ -1238,7 +1248,90 @@
       h('button', { type: 'button', class: 'btn ghost small', title: 'Undo last line', onclick: () => act('map:undo') }, '↶'),
       h('button', { type: 'button', class: 'btn ghost small', title: 'Clear all drawings', onclick: () => { if (confirm('Clear all drawings?')) act('map:clear'); } }, '🗑'));
     const fsBtn = h('button', { type: 'button', class: 'btn ghost small', title: 'Full screen' }, '⛶ Full screen');
-    const tools = h('div', { class: 'map-tools' }, fsBtn, drawTools);
+    // ---- zoom & pan (only where opts.zoomable, and only for pictures) ----
+    const view = { z: 1, x: 0, y: 0 };
+    const zoomOut = h('button', { type: 'button', class: 'btn ghost small', title: 'Zoom out', 'aria-label': 'Zoom out' }, '−');
+    const zoomLabel = h('span', { class: 'zoom-label' }, '100%');
+    const zoomIn = h('button', { type: 'button', class: 'btn ghost small', title: 'Zoom in', 'aria-label': 'Zoom in' }, '+');
+    const zoomReset = h('button', { type: 'button', class: 'btn ghost small', title: 'Show the whole map' }, '⤢ Fit');
+    const zoomTools = h('span', { class: 'map-zoom-tools' }, zoomOut, zoomLabel, zoomIn, zoomReset);
+    const zoomable = () => Boolean(opts.zoomable) && map.kind !== 'page';
+
+    function applyView() {
+      const w = stage.offsetWidth;
+      const hh = stage.offsetHeight;
+      if (!w || !hh) return; // hidden right now (e.g. battle view): keep the zoom and position for later
+      view.z = Math.min(8, Math.max(1, view.z));
+      view.x = Math.min(0, Math.max(w - w * view.z, view.x)); // keep the picture covering the box
+      view.y = Math.min(0, Math.max(hh - hh * view.z, view.y));
+      zoomLayer.style.transform = view.z === 1 ? '' : `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+      zoomLabel.textContent = `${Math.round(view.z * 100)}%`;
+      stage.classList.toggle('zoomed', view.z > 1);
+    }
+    /** Zoom by `factor` keeping the point (cx, cy) – in box pixels – where it is. */
+    function zoomAt(factor, cx, cy) {
+      const nz = Math.min(8, Math.max(1, view.z * factor));
+      view.x = cx - ((cx - view.x) / view.z) * nz;
+      view.y = cy - ((cy - view.y) / view.z) * nz;
+      view.z = nz;
+      applyView();
+      redraw();
+    }
+    function resetView() {
+      view.z = 1; view.x = 0; view.y = 0;
+      applyView();
+      redraw();
+    }
+    zoomIn.addEventListener('click', () => zoomAt(1.5, stage.offsetWidth / 2, stage.offsetHeight / 2));
+    zoomOut.addEventListener('click', () => zoomAt(1 / 1.5, stage.offsetWidth / 2, stage.offsetHeight / 2));
+    zoomReset.addEventListener('click', resetView);
+    stage.addEventListener('wheel', (e) => {
+      if (!zoomable()) return;
+      e.preventDefault();
+      const r = stage.getBoundingClientRect();
+      zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+    // drag with one finger/mouse to pan, pinch with two to zoom (when the pen is off)
+    const touches = new Map();
+    let gesture = null;
+    stage.addEventListener('pointerdown', (e) => {
+      if (!zoomable() || (pen && canDraw)) return;
+      stage.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      gesture = null;
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!touches.has(e.pointerId)) return;
+      const prev = touches.get(e.pointerId);
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const r = stage.getBoundingClientRect();
+      if (touches.size >= 2) {
+        const [a, b] = [...touches.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        const mid = { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+        if (gesture && gesture.dist) {
+          view.x += mid.x - gesture.mid.x;
+          view.y += mid.y - gesture.mid.y;
+          zoomAt(dist / gesture.dist, mid.x, mid.y);
+        }
+        gesture = { dist, mid };
+      } else if (view.z > 1) {
+        view.x += e.clientX - prev.x;
+        view.y += e.clientY - prev.y;
+        applyView();
+      }
+    });
+    const lift = (e) => { touches.delete(e.pointerId); gesture = null; };
+    stage.addEventListener('dragstart', (e) => e.preventDefault()); // don't let the browser drag the picture away
+    stage.addEventListener('pointerup', lift);
+    stage.addEventListener('pointercancel', lift);
+    stage.addEventListener('dblclick', (e) => {
+      if (!zoomable() || pen) return;
+      const r = stage.getBoundingClientRect();
+      if (view.z > 1) resetView(); else zoomAt(2.5, e.clientX - r.left, e.clientY - r.top);
+    });
+
+    const tools = h('div', { class: 'map-tools' }, fsBtn, zoomTools, drawTools);
     const openLink = h('a', { class: 'btn ghost small', target: '_blank', rel: 'noopener noreferrer', title: 'Open the website in a normal browser tab on this device' }, '↗ Open site');
     tools.append(openLink);
     const note = h('p', { class: 'muted tiny-text map-note' }, 'Blank box or an error? Many map websites (e.g. Map Genie) don\'t allow being shown inside other apps – the browser blocks it. Take a screenshot of the map and use 📷 Upload map image instead: the pen works on it. (↗ Open site opens the website in a normal tab; on the table display that would pause the room, so use it on the DM\'s phone.)');
@@ -1309,8 +1402,9 @@
       ctx.stroke();
     }
     function redraw() {
-      const r = stage.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      // layout size (the zoom layer is scaled with CSS); draw sharper when zoomed in
+      const r = { width: stage.offsetWidth, height: stage.offsetHeight };
+      const dpr = (window.devicePixelRatio || 1) * Math.min(view.z, 3);
       if (!r.width) return;
       canvas.width = Math.round(r.width * dpr);
       canvas.height = Math.round(r.height * dpr);
@@ -1324,8 +1418,8 @@
       const draft = map.draft && !current && !pending.length ? [map.draft] : [];
       for (const st of [...map.strokes, ...pending, ...draft, ...(current ? [current] : [])]) drawStroke(ctx, st, r.width, r.height);
     }
-    new ResizeObserver(() => redraw()).observe(stage);
-    document.addEventListener('fullscreenchange', () => setTimeout(redraw, 50));
+    new ResizeObserver(() => { applyView(); redraw(); }).observe(stage);
+    document.addEventListener('fullscreenchange', () => setTimeout(() => { applyView(); redraw(); }, 50));
 
     function update(next, opts) {
       map = next;
@@ -1335,21 +1429,25 @@
       const uploaded = map.kind === 'upload' ? mapImages.get(map.imageId) : null;
       const key = map.kind === 'upload' ? `upload|${map.imageId}|${uploaded ? 'ready' : 'loading'}` : `${map.kind}|${map.url}`;
       if (shownUrl !== key) {
+        if (!shownUrl || shownUrl.split('|').slice(0, 2).join('|') !== key.split('|').slice(0, 2).join('|')) resetView(); // a different map
         shownUrl = key;
         if (map.kind === 'upload') {
           frame.replaceChildren(uploaded
-            ? h('img', { src: uploaded, alt: 'Map' })
+            ? h('img', { src: uploaded, alt: 'Map', draggable: 'false' })
             : h('p', { class: 'map-loading' }, '🗺️ Loading the map…'));
           if (!uploaded) loadMapImage(map.imageId);
         } else {
           frame.replaceChildren(map.kind === 'image'
-            ? h('img', { src: map.url, alt: 'Map', referrerpolicy: 'no-referrer' })
+            ? h('img', { src: map.url, alt: 'Map', referrerpolicy: 'no-referrer', draggable: 'false' })
             : h('iframe', { src: map.url, title: 'Map', referrerpolicy: 'no-referrer', allow: 'fullscreen', loading: 'lazy' }));
         }
       }
       note.hidden = map.kind !== 'page';
       openLink.hidden = map.kind !== 'page';
       if (map.kind === 'page') openLink.href = map.url;
+      zoomTools.hidden = !zoomable();
+      stage.classList.toggle('pannable', zoomable());
+      if (!zoomable() && view.z !== 1) resetView();
       redraw();
     }
     return { el: wrap, update };
@@ -1359,6 +1457,68 @@
   const displayMap = createMapView();
   $('#map-panel-view').append(panelMap.el);
   $('#d-map').append(displayMap.el);
+
+  /* ---------- map view: the map filling the screen ---------- */
+  const mapViewMap = createMapView({ zoomable: true });
+  $('#mv-body').append(mapViewMap.el);
+  let mapViewOpen = false; // phones: opened with the 🗺️ Map view button
+
+  const mapKeyOf = (m) => (m && (m.url || (m.kind === 'upload' && m.imageId))) || '';
+
+  /** Table display: 'map' or 'battle', from the DM's setting (auto = map out of combat). */
+  function displayShows() {
+    const hasMap = Boolean(mapKeyOf(state.map));
+    const fighting = state.combat.active || state.combat.phase === 'rolling';
+    const v = (state.settings && state.settings.displayView) || 'auto';
+    if (!hasMap) return 'battle';
+    if (v === 'auto') return fighting ? 'battle' : 'map';
+    return v;
+  }
+
+  function turnSummary() {
+    const { combat } = state;
+    if (combat.phase === 'rolling') {
+      const r = combat.rollers[0];
+      return { text: r ? `🎲 Rolling initiative – ${r.role === 'dm' ? 'the DM' : r.name}` : '🎲 Rolling initiative', cls: 'rolling' };
+    }
+    if (!combat.active) return { text: 'Out of combat', cls: '' };
+    const cur = combat.turnId ? byId(combat.turnId) : null;
+    if (state.yourTurn) return { text: `🟢 Your turn – ${cur ? cur.name : ''} · Round ${combat.round}`, cls: 'mine' };
+    if (!cur) return { text: `Round ${combat.round}`, cls: '' };
+    return { text: `Round ${combat.round} · ${cur.type === 'enemy' ? '⚔️' : '🛡️'} ${cur.name}`, cls: cur.type === 'enemy' ? 'enemy' : 'ally' };
+  }
+
+  function renderMapView() {
+    const m = state.map || {};
+    const hasMap = Boolean(mapKeyOf(m));
+    const screen = isScreen();
+    if (!hasMap) mapViewOpen = false;
+    const show = screen ? displayShows() === 'map' : mapViewOpen && hasMap;
+    $('#map-view').hidden = !show;
+    document.body.classList.toggle('map-view-open', show);
+    $('#btn-mapview').hidden = !hasMap || show;
+    $('#tb-table-view').value = (state.settings && state.settings.displayView) || 'auto';
+    if (!show) return;
+    mapViewMap.update(m, { canDraw: state.canMap });
+    const t = turnSummary();
+    $('#mv-turn').textContent = t.text;
+    $('#mv-turn').className = `mv-turn ${t.cls}`;
+    $('#mv-room').textContent = screen ? `Room ${state.code}` : '';
+    $('#mv-battle').hidden = !screen;
+    $('#mv-close').hidden = screen;
+  }
+
+  $('#btn-mapview').addEventListener('click', () => {
+    if (isScreen()) { act('display:view', { view: 'map' }); return; }
+    mapViewOpen = true;
+    render();
+  });
+  $('#mv-close').addEventListener('click', () => { mapViewOpen = false; render(); });
+  $('#mv-battle').addEventListener('click', () => act('display:view', { view: 'battle' }));
+  $('#tb-table-view').addEventListener('change', (e) => act('display:view', { view: e.target.value }));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && mapViewOpen && !document.querySelector('dialog[open]')) { mapViewOpen = false; render(); }
+  });
 
   // DM: the map box opens from the toolbar. Players: it appears at the top when the DM shares a map
   // (out of combat) and can be hidden until the next map. The table display has its own big box.
@@ -1380,7 +1540,7 @@
     if (showPanel && mapKey) panelMap.update(m, { canDraw: state.canMap });
     if (dm && document.activeElement !== $('#map-url')) $('#map-url').value = m.url || '';
     // the table display always shows a shared map (with the DM's drawings), in and out of combat
-    const showDisplay = isScreen() && Boolean(mapKey);
+    const showDisplay = isScreen() && Boolean(mapKey) && displayShows() !== 'map';
     $('#d-map').hidden = !showDisplay;
     if (showDisplay) displayMap.update(m, { canDraw: state.canMap });
   }
