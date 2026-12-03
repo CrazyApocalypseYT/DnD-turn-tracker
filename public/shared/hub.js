@@ -63,11 +63,11 @@
         attach(conn, room, cid);
         return { code: room.code };
       },
-      'room:join'(conn, { clientId, name, code, dmKey, screen }) {
+      'room:join'(conn, { clientId, name, code, dmKey, screen, dmmap }) {
         const cid = String(clientId || '').slice(0, 64);
         const room = rooms.get(game.normalizeCode(code));
         if (!room) throw new game.GameError('No room with that code. Check the code and try again.');
-        game.joinRoom(room, cid, name, dmKey, { screen: Boolean(screen) });
+        game.joinRoom(room, cid, name, dmKey, { screen: Boolean(screen), dmmap: Boolean(dmmap) });
         attach(conn, room, cid);
         return { code: room.code };
       },
@@ -97,10 +97,11 @@
       },
       'map:draft': (conn, p, room) => game.setDraft(room, conn.clientId, p),
       'display:view': (conn, p, room) => game.setDisplayView(room, conn.clientId, p),
+      'map:view': (conn, p, room) => game.setMapView(room, conn.clientId, p),
       /** Upload a map image in chunks: { id, index, total, data }. The map changes when the last chunk arrives. */
       'map:upload'(conn, { id, index, total, data }, room) {
         const member = game.getMember(room, conn.clientId);
-        if (member.role !== 'dm' && member.role !== 'screen') throw new game.GameError('Only the DM (or the table display) can change the map.');
+        if (!['dm', 'screen', 'dmmap'].includes(member.role)) throw new game.GameError('Only the DM (or the table display) can change the map.');
         const n = Math.floor(Number(total));
         const i = Math.floor(Number(index));
         const maxParts = Math.ceil(game.MAP_IMAGE.maxChars / game.MAP_IMAGE.chunk);
