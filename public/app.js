@@ -200,10 +200,10 @@
     return net.create(name, screen);
   }
 
-  async function joinRoom(code, name, dmKey, screen) {
+  async function joinRoom(code, name, dmKey, screen, dmmap) {
     if (NET_MODE === 'server') {
       net = await getSocketNet();
-      return net.request('room:join', { clientId, name, code, dmKey, screen });
+      return net.request('room:join', { clientId, name, code, dmKey, screen, dmmap });
     }
     if (net) net.close();
     net = new P2PGuest(callbacks);
@@ -214,7 +214,7 @@
       net = null;
       return { ok: false, error: err.message };
     }
-    const res = await net.request('room:join', { clientId, name, code, dmKey, screen });
+    const res = await net.request('room:join', { clientId, name, code, dmKey, screen, dmmap });
     if (!res.ok) { net.close(); net = null; }
     return res;
   }
@@ -310,8 +310,8 @@
   $('#btn-create').addEventListener('click', () => create(false));
   $('#btn-create-screen').addEventListener('click', () => create(true));
 
-  async function join(screen = false) {
-    const name = lobbyName(screen ? 'Table display' : '');
+  async function join(screen = false, dmmap = false) {
+    const name = lobbyName(screen ? 'Table display' : dmmap ? 'DM map' : '');
     if (!name) return;
     const code = $('#lobby-code').value.trim().toUpperCase();
     if (!code) {
@@ -320,14 +320,19 @@
     }
     unlockAudio();
     const dmKey = screen ? '' : $('#lobby-dmkey').value.trim();
-    await withBusy(screen ? $('#btn-join-screen') : $('#btn-join'), async () => {
-      const res = await joinRoom(code, name, dmKey || undefined, screen);
+    if (dmmap && !dmKey) {
+      showLobbyError('Enter the DM key (shown on the DM\'s screen or the table display) to use this device as the DM map.');
+      return $('#lobby-dmkey').focus();
+    }
+    await withBusy(screen ? $('#btn-join-screen') : dmmap ? $('#btn-join-dmmap') : $('#btn-join'), async () => {
+      const res = await joinRoom(code, name, dmKey || undefined, screen, dmmap);
       if (!res.ok) return showLobbyError(res.error);
       enterRoom(res.code, name, { screen });
     });
   }
   $('#btn-join').addEventListener('click', () => join(false));
   $('#btn-join-screen').addEventListener('click', () => join(true));
+  $('#btn-join-dmmap').addEventListener('click', () => join(false, true));
   $('#lobby-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(false); });
 
   function leaveLocal() {
@@ -394,11 +399,11 @@
   /* ---------- hosting: move the room to another device ---------- */
   function openHostDialog() {
     if (!state || !session || !session.host) return;
-    const targets = state.members.filter((m) => m.online && m.id !== state.you.id && (m.role === 'screen' || m.role === 'dm'));
+    const targets = state.members.filter((m) => m.online && m.id !== state.you.id && ['screen', 'dm', 'dmmap'].includes(m.role));
     $('#host-error').textContent = '';
     $('#host-targets').replaceChildren(...(targets.length
       ? targets.map((m) => h('button', { class: 'btn primary wide', onclick: () => moveHosting(m) },
-        `📡 Move hosting to ${m.role === 'screen' ? '📺' : '👑'} ${m.name}`))
+        `📡 Move hosting to ${m.role === 'screen' ? '📺' : m.role === 'dmmap' ? '🗺️' : '👑'} ${m.name}`))
       : [h('p', { class: 'muted small' }, 'Open the tracker on the tablet and choose "Join as table display", then come back here to hand it the room.')]));
     $('#host-dialog').showModal();
   }
@@ -477,6 +482,7 @@
   /* ------------------------------------------------------------ */
   const isDm = () => state && state.you.role === 'dm';
   const isScreen = () => state && state.you.role === 'screen';
+  const isDmMap = () => state && state.you.role === 'dmmap';
   const byId = (id) => state && state.combatants.find((c) => c.id === id);
   const fmtInit = (n) => (n === null || n === undefined ? '?' : String(n));
 
@@ -489,8 +495,10 @@
     $('#room-code').textContent = state.code;
     const rb = $('#role-badge');
     const screen = isScreen();
-    rb.textContent = dm ? '👑 Dungeon Master' : screen ? '📺 Table display' : `Player · ${state.you.name}`;
-    rb.className = `badge ${dm ? 'dm' : screen ? 'screen' : 'player'}`;
+    const dmmap = isDmMap();
+    rb.textContent = dm ? '👑 Dungeon Master' : screen ? '📺 Table display' : dmmap ? '🗺️ DM map' : `Player · ${state.you.name}`;
+    rb.className = `badge ${dm ? 'dm' : screen ? 'screen' : dmmap ? 'dm' : 'player'}`;
+    document.body.classList.toggle('dmmap-mode', dmmap);
     $('#host-badge').hidden = !(session && session.host);
     document.body.classList.toggle('screen-mode', screen);
 
@@ -508,7 +516,7 @@
     renderMembers();
     renderLog();
 
-    if (!dm && !screen && !promptedForPc && !state.combatants.some((c) => c.mine && c.type === 'pc')) {
+    if (!dm && !screen && !dmmap && !promptedForPc && !state.combatants.some((c) => c.mine && c.type === 'pc')) {
       promptedForPc = true;
       // saved characters? offer them first, otherwise start a new one
       if (loadParties().length) openParties();
@@ -859,7 +867,7 @@
 
   function renderPlayerPanel() {
     const panel = $('#player-panel');
-    if (isDm() || isScreen()) { panel.hidden = true; return; }
+    if (isDm() || isScreen() || isDmMap()) { panel.hidden = true; return; }
     panel.hidden = false;
     const pc = state.combatants.find((c) => c.mine && c.type === 'pc');
     const comps = state.combatants.filter((c) => c.mine && c.type === 'companion');
@@ -1063,7 +1071,7 @@
 
   function renderMusic() {
     const dm = isDm();
-    const canPlay = dm || isScreen(); // the DM's device and the table display (it usually has the speaker)
+    const canPlay = dm || isScreen() || isDmMap(); // the DM's devices and the table display (it usually has the speaker)
     $('#music-dock').hidden = !canPlay;
     if (!canPlay) stopMusic();
     $('#dm-toolbar').hidden = !dm;
@@ -1094,7 +1102,7 @@
 
   function renderDamage() {
     const panel = $('#damage-panel');
-    if (isDm() || isScreen()) { panel.hidden = true; return; }
+    if (isDm() || isScreen() || isDmMap()) { panel.hidden = true; return; }
     panel.hidden = false;
     const enemies = state.combatants.filter((c) => c.type === 'enemy' && !c.defeated && !c.lair);
     const mine = state.combatants.filter((c) => c.mine);
@@ -1224,6 +1232,7 @@
    *   websites keep their own zoom). The pen layer zooms with the picture, so drawings stay in place.
    */
   function createMapView(opts = {}) {
+    const boxZoomable = Boolean(opts.zoomable);
     let pen = false;
     let color = 'red';
     let width = 2;
@@ -1255,7 +1264,51 @@
     const zoomIn = h('button', { type: 'button', class: 'btn ghost small', title: 'Zoom in', 'aria-label': 'Zoom in' }, '+');
     const zoomReset = h('button', { type: 'button', class: 'btn ghost small', title: 'Show the whole map' }, '⤢ Fit');
     const zoomTools = h('span', { class: 'map-zoom-tools' }, zoomOut, zoomLabel, zoomIn, zoomReset);
-    const zoomable = () => Boolean(opts.zoomable) && map.kind !== 'page';
+    const zoomable = () => boxZoomable && map.kind !== 'page';
+
+    // ---- the shared view: the DM / DM map lead, everyone else follows ----
+    let follow = true; // follow the DM's zoom and position
+    let appliedSeq = null;
+    const followBtn = h('button', { type: 'button', class: 'btn small follow-btn', title: 'Show what the DM is looking at' }, '🔗 Follow the DM');
+    followBtn.hidden = true;
+    followBtn.addEventListener('click', () => { follow = true; followBtn.hidden = true; appliedSeq = null; applyShared(map.view); });
+    const leads = () => Boolean(state && state.leadsMap);
+    let viewTimer = null;
+    /** The user zoomed or moved the map here. */
+    function userMoved() {
+      if (leads()) {
+        if (viewTimer) return;
+        viewTimer = setTimeout(() => { // a few times a second while moving
+          viewTimer = null;
+          const w = stage.offsetWidth;
+          const hh = stage.offsetHeight;
+          if (!w || !hh) return;
+          emit('map:view', { z: view.z, cx: (w / 2 - view.x) / (w * view.z), cy: (hh / 2 - view.y) / (hh * view.z) });
+        }, 200);
+      } else if (follow) {
+        follow = false; // looking around on your own; tap "Follow the DM" to go back
+        followBtn.hidden = false;
+      }
+    }
+    /** Show the DM's view (zoom + the map point in the middle), if this box follows it. */
+    function applyShared(v) {
+      if (!follow || map.kind === 'page') return;
+      const w = stage.offsetWidth;
+      const hh = stage.offsetHeight;
+      if (!w || !hh) return; // hidden: done when it shows up again
+      if (!v) {
+        if (appliedSeq !== 'fit') { appliedSeq = 'fit'; view.z = 1; view.x = 0; view.y = 0; applyView(); redraw(); }
+        return;
+      }
+      if (v.seq === appliedSeq) return;
+      appliedSeq = v.seq;
+      if (state && v.by === state.you.id) return; // our own move coming back
+      view.z = v.z;
+      view.x = w / 2 - v.cx * w * v.z;
+      view.y = hh / 2 - v.cy * hh * v.z;
+      applyView();
+      redraw();
+    }
 
     function applyView() {
       const w = stage.offsetWidth;
@@ -1282,14 +1335,15 @@
       applyView();
       redraw();
     }
-    zoomIn.addEventListener('click', () => zoomAt(1.5, stage.offsetWidth / 2, stage.offsetHeight / 2));
-    zoomOut.addEventListener('click', () => zoomAt(1 / 1.5, stage.offsetWidth / 2, stage.offsetHeight / 2));
-    zoomReset.addEventListener('click', resetView);
+    zoomIn.addEventListener('click', () => { zoomAt(1.5, stage.offsetWidth / 2, stage.offsetHeight / 2); userMoved(); });
+    zoomOut.addEventListener('click', () => { zoomAt(1 / 1.5, stage.offsetWidth / 2, stage.offsetHeight / 2); userMoved(); });
+    zoomReset.addEventListener('click', () => { resetView(); userMoved(); });
     stage.addEventListener('wheel', (e) => {
       if (!zoomable()) return;
       e.preventDefault();
       const r = stage.getBoundingClientRect();
       zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
+      userMoved();
     }, { passive: false });
     // drag with one finger/mouse to pan, pinch with two to zoom (when the pen is off)
     const touches = new Map();
@@ -1313,12 +1367,14 @@
           view.x += mid.x - gesture.mid.x;
           view.y += mid.y - gesture.mid.y;
           zoomAt(dist / gesture.dist, mid.x, mid.y);
+          userMoved();
         }
         gesture = { dist, mid };
       } else if (view.z > 1) {
         view.x += e.clientX - prev.x;
         view.y += e.clientY - prev.y;
         applyView();
+        userMoved();
       }
     });
     const lift = (e) => { touches.delete(e.pointerId); gesture = null; };
@@ -1329,9 +1385,10 @@
       if (!zoomable() || pen) return;
       const r = stage.getBoundingClientRect();
       if (view.z > 1) resetView(); else zoomAt(2.5, e.clientX - r.left, e.clientY - r.top);
+      userMoved();
     });
 
-    const tools = h('div', { class: 'map-tools' }, fsBtn, zoomTools, drawTools);
+    const tools = h('div', { class: 'map-tools' }, followBtn, fsBtn, zoomTools, drawTools);
     const openLink = h('a', { class: 'btn ghost small', target: '_blank', rel: 'noopener noreferrer', title: 'Open the website in a normal browser tab on this device' }, '↗ Open site');
     tools.append(openLink);
     const note = h('p', { class: 'muted tiny-text map-note' }, 'Blank box or an error? Many map websites (e.g. Map Genie) don\'t allow being shown inside other apps – the browser blocks it. Take a screenshot of the map and use 📷 Upload map image instead: the pen works on it. (↗ Open site opens the website in a normal tab; on the table display that would pause the room, so use it on the DM\'s phone.)');
@@ -1418,18 +1475,40 @@
       const draft = map.draft && !current && !pending.length ? [map.draft] : [];
       for (const st of [...map.strokes, ...pending, ...draft, ...(current ? [current] : [])]) drawStroke(ctx, st, r.width, r.height);
     }
-    new ResizeObserver(() => { applyView(); redraw(); }).observe(stage);
+    new ResizeObserver(() => {
+      if (follow && map.view) { appliedSeq = null; applyShared(map.view); } else applyView();
+      redraw();
+    }).observe(stage);
     document.addEventListener('fullscreenchange', () => setTimeout(() => { applyView(); redraw(); }, 50));
 
     function update(next, opts) {
       map = next;
       canDraw = opts.canDraw;
+      const empty = !(map.url || (map.kind === 'upload' && map.imageId));
+      if (empty) { // the DM map device before any map is shared
+        if (shownUrl !== 'empty') {
+          shownUrl = 'empty';
+          frame.replaceChildren(h('p', { class: 'map-loading' }, 'No map shared yet – use 🔗 Link or 📷 Image above.'));
+        }
+        drawTools.hidden = true;
+        zoomTools.hidden = true;
+        followBtn.hidden = true;
+        note.hidden = true;
+        openLink.hidden = true;
+        redraw();
+        return;
+      }
       drawTools.hidden = !canDraw;
       if (!canDraw && pen) penBtn.click();
       const uploaded = map.kind === 'upload' ? mapImages.get(map.imageId) : null;
       const key = map.kind === 'upload' ? `upload|${map.imageId}|${uploaded ? 'ready' : 'loading'}` : `${map.kind}|${map.url}`;
       if (shownUrl !== key) {
-        if (!shownUrl || shownUrl.split('|').slice(0, 2).join('|') !== key.split('|').slice(0, 2).join('|')) resetView(); // a different map
+        if (!shownUrl || shownUrl.split('|').slice(0, 2).join('|') !== key.split('|').slice(0, 2).join('|')) { // a different map
+          resetView();
+          follow = true;
+          followBtn.hidden = true;
+          appliedSeq = null;
+        }
         shownUrl = key;
         if (map.kind === 'upload') {
           frame.replaceChildren(uploaded
@@ -1447,7 +1526,9 @@
       if (map.kind === 'page') openLink.href = map.url;
       zoomTools.hidden = !zoomable();
       stage.classList.toggle('pannable', zoomable());
-      if (!zoomable() && view.z !== 1) resetView();
+      if (!boxZoomable || map.kind === 'page') followBtn.hidden = true;
+      if (map.kind === 'page' && view.z !== 1) resetView();
+      applyShared(map.view);
       redraw();
     }
     return { el: wrap, update };
@@ -1493,10 +1574,11 @@
     const hasMap = Boolean(mapKeyOf(m));
     const screen = isScreen();
     if (!hasMap) mapViewOpen = false;
-    const show = screen ? displayShows() === 'map' : mapViewOpen && hasMap;
+    const dmmap = isDmMap();
+    const show = dmmap || (screen ? displayShows() === 'map' : mapViewOpen && hasMap);
     $('#map-view').hidden = !show;
     document.body.classList.toggle('map-view-open', show);
-    $('#btn-mapview').hidden = !hasMap || show;
+    $('#btn-mapview').hidden = !hasMap || show || dmmap;
     $('#tb-table-view').value = (state.settings && state.settings.displayView) || 'auto';
     if (!show) return;
     mapViewMap.update(m, { canDraw: state.canMap });
@@ -1505,7 +1587,9 @@
     $('#mv-turn').className = `mv-turn ${t.cls}`;
     $('#mv-room').textContent = screen ? `Room ${state.code}` : '';
     $('#mv-battle').hidden = !screen;
-    $('#mv-close').hidden = screen;
+    $('#mv-close').hidden = screen || dmmap;
+    $('#mv-dm-tools').hidden = !state.canMap;
+    $('#mv-table-view').value = (state.settings && state.settings.displayView) || 'auto';
   }
 
   $('#btn-mapview').addEventListener('click', () => {
@@ -1515,6 +1599,14 @@
   });
   $('#mv-close').addEventListener('click', () => { mapViewOpen = false; render(); });
   $('#mv-battle').addEventListener('click', () => act('display:view', { view: 'battle' }));
+  $('#mv-table-view').addEventListener('change', (e) => act('display:view', { view: e.target.value }));
+  $('#mv-link').addEventListener('click', () => {
+    const current = (state && state.map && state.map.url) || '';
+    const url = prompt('Paste a link to the map (an image or a website):', current);
+    if (url !== null && url.trim()) act('map:set', { url: url.trim() });
+  });
+  $('#mv-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; uploadMapImage(f); });
+  $('#mv-remove').addEventListener('click', () => { if (confirm('Remove the map (and its drawings)?')) act('map:set', { url: '' }); });
   $('#tb-table-view').addEventListener('change', (e) => act('display:view', { view: e.target.value }));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && mapViewOpen && !document.querySelector('dialog[open]')) { mapViewOpen = false; render(); }

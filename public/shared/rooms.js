@@ -266,7 +266,8 @@ function createRoom(existingCodes, clientId, playerName, opts = {}) {
  * Join (or re-join) a room. A known clientId keeps its role.
  * Passing the room's DM key makes the caller the DM (the previous DM
  * becomes a regular player). `opts.screen` joins a new device as a
- * table display (view only).
+ * table display (view only). `opts.dmmap` + the DM key joins a second DM
+ * device that only handles the map (the DM's phone stays the DM).
  */
 function joinRoom(room, clientId, playerName, dmKey, opts = {}) {
   if (!clientId) throw new GameError('Missing client id.');
@@ -276,6 +277,23 @@ function joinRoom(room, clientId, playerName, dmKey, opts = {}) {
 
   if (wantsDm && String(dmKey).trim().toUpperCase() !== room.dmKey) {
     throw new GameError('Wrong DM key.');
+  }
+
+  if (opts.dmmap) {
+    if (!wantsDm) throw new GameError('Enter the DM key to use this device as the DM map.');
+    if (!member) {
+      if (Object.keys(room.members).length >= LIMITS.members) throw new GameError('This room is full.');
+      member = { id: randomId(), name, role: 'dmmap', joinedAt: Date.now() };
+      room.members[clientId] = member;
+      addLog(room, `🗺️ ${name} joined as the DM's map.`);
+    } else if (member.role !== 'dm' && member.role !== 'dmmap') {
+      if (room.combatants.some((c) => c.owner === member.id)) throw new GameError('This device has characters in the room – use another device as the DM map.');
+      member.role = 'dmmap';
+      addLog(room, `🗺️ ${name} is now the DM's map.`);
+    }
+    member.name = name;
+    touch(room);
+    return member;
   }
 
   if (!member) {
@@ -293,6 +311,7 @@ function joinRoom(room, clientId, playerName, dmKey, opts = {}) {
   }
 
   if (wantsDm && member.role === 'screen') throw new GameError('The table screen cannot become the DM.');
+  if (wantsDm && member.role === 'dmmap') member.role = 'player'; // the DM map device becoming the DM itself
   if (wantsDm && member.role !== 'dm') {
     for (const m of Object.values(room.members)) if (m.role === 'dm') m.role = 'player';
     member.role = 'dm';
@@ -300,6 +319,12 @@ function joinRoom(room, clientId, playerName, dmKey, opts = {}) {
   }
   touch(room);
   return member;
+}
+
+/** Devices that only show things: the table display and the DM's map device. */
+function requireActor(member) {
+  if (member.role === 'screen') throw new GameError('The table screen only displays the fight.');
+  if (member.role === 'dmmap') throw new GameError('The DM map device only handles the map – use the DM\'s phone for this.');
 }
 
 function getMember(room, clientId) {
@@ -439,7 +464,7 @@ function saveCombatant(room, clientId, input) {
   }
 
   // pc / companion: one character and up to LIMITS.companions friendly NPCs per player
-  if (member.role === 'screen') throw new GameError('The table screen only displays the fight.');
+  requireActor(member);
   if (member.role === 'dm') throw new GameError('The Dungeon Master controls enemies; players add their own characters.');
   const owned = room.combatants.filter((c) => c.owner === member.id && c.type === type);
   if (type === 'pc' && owned.length) throw new GameError('You already have a character. Edit it instead.');
@@ -588,7 +613,7 @@ function changeHp(room, clientId, { targetId, amount, mode, attackerId } = {}) {
   const value = int(amount, 0, BIG, 0);
   if (value <= 0) throw new GameError('Enter an amount greater than 0.');
   if (mode !== 'damage' && mode !== 'heal') throw new GameError('Invalid action.');
-  if (member.role === 'screen') throw new GameError('The table screen only displays the fight.');
+  requireActor(member);
 
   if (target.lair) throw new GameError('Lair actions have no HP.');
   const isDm = member.role === 'dm';
@@ -748,7 +773,7 @@ function buildRollQueue(room) {
 }
 
 function joinRollQueue(room, member) {
-  if (room.combat.phase !== 'rolling' || member.role === 'screen') return;
+  if (room.combat.phase !== 'rolling' || member.role === 'screen' || member.role === 'dmmap') return;
   if (!room.combat.queue.includes(member.id)) room.combat.queue.push(member.id);
 }
 
@@ -814,7 +839,7 @@ function startCombat(room, clientId, { roll = false } = {}) {
 /** Enter initiative rolls: [{ id, roll }]. The total is roll + initiative bonus. */
 function setInitiative(room, clientId, { rolls } = {}) {
   const member = getMember(room, clientId);
-  if (member.role === 'screen') throw new GameError('The table screen only displays the fight.');
+  requireActor(member);
   if (!Array.isArray(rolls) || !rolls.length) throw new GameError('Enter an initiative roll.');
   for (const r of rolls.slice(0, LIMITS.combatants)) {
     const c = findCombatant(room, r && r.id);
@@ -923,7 +948,7 @@ function conditionLabel(k) {
  */
 function addCondition(room, clientId, { id, condition } = {}) {
   const member = getMember(room, clientId);
-  if (member.role === 'screen') throw new GameError('The table screen only displays the fight.');
+  requireActor(member);
   const c = findCombatant(room, id);
   const isDm = member.role === 'dm';
   if (!isDm && c.hidden) throw new GameError('That creature no longer exists.');
@@ -1015,7 +1040,7 @@ const MAP_COLORS = ['red', 'yellow', 'white', 'cyan', 'green', 'black'];
 const MAP_LIMITS = { url: 2000, strokes: 200, points: 400 };
 
 function requireMapper(member) {
-  if (member.role !== 'dm' && member.role !== 'screen') throw new GameError('Only the DM (or the table display) can change the map.');
+  if (!['dm', 'screen', 'dmmap'].includes(member.role)) throw new GameError('Only the DM (or the table display) can change the map.');
 }
 
 /** Show a website or an image as the map (empty url = no map). */
@@ -1031,6 +1056,7 @@ function setMap(room, clientId, { url, kind } = {}) {
   room.map.imageId = null;
   room.map.strokes = [];
   room.map.draft = null;
+  room.map.view = null;
   room.mapImage = null;
   addLog(room, u ? `🗺️ ${member.name} shared a map.` : `🗺️ ${member.name} removed the map.`);
   touch(room);
@@ -1056,7 +1082,7 @@ function setMapImage(room, clientId, { id, data } = {}) {
   if (d.length > MAP_IMAGE.maxChars) throw new GameError('That image is too big – try a smaller one.');
   const imageId = str(id, 40) || randomId(6);
   room.mapImage = { id: imageId, data: d };
-  room.map = { url: '', kind: 'upload', imageId, strokes: [], draft: null };
+  room.map = { url: '', kind: 'upload', imageId, strokes: [], draft: null, view: null };
   addLog(room, `🗺️ ${member.name} shared a map image.`);
   touch(room);
 }
@@ -1122,6 +1148,26 @@ function clearStrokes(room, clientId) {
   touch(room);
 }
 
+/**
+ * The DM's view of the map (zoom + the map point in the middle of the box),
+ * which every other device follows. Set by the DM or the DM map device while
+ * they zoom and pan. `seq` lets devices tell a new view from an old one.
+ */
+function setMapView(room, clientId, { z, cx, cy } = {}) {
+  const member = getMember(room, clientId);
+  if (member.role !== 'dm' && member.role !== 'dmmap') throw new GameError('Only the DM leads the map view.');
+  if (!hasMap(room)) return;
+  const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+  const prev = room.map.view;
+  room.map.view = {
+    z: Math.round(num(z, 1, 8, 1) * 1000) / 1000,
+    cx: Math.round(num(cx, 0, 1, 0.5) * 1e4) / 1e4,
+    cy: Math.round(num(cy, 0, 1, 0.5) * 1e4) / 1e4,
+    by: member.id,
+    seq: (prev && prev.seq ? prev.seq : 0) + 1,
+  };
+}
+
 const DISPLAY_VIEWS = ['auto', 'battle', 'map'];
 
 /**
@@ -1131,7 +1177,7 @@ const DISPLAY_VIEWS = ['auto', 'battle', 'map'];
  */
 function setDisplayView(room, clientId, { view } = {}) {
   const member = getMember(room, clientId);
-  if (member.role !== 'dm' && member.role !== 'screen') throw new GameError('Only the DM (or the table display) can change what the table shows.');
+  if (!['dm', 'screen', 'dmmap'].includes(member.role)) throw new GameError('Only the DM (or the table display) can change what the table shows.');
   if (!DISPLAY_VIEWS.includes(view)) throw new GameError('Unknown view.');
   room.settings.displayView = view;
   touch(room);
@@ -1162,7 +1208,7 @@ function hpStatus(c) {
  * Build the state a given client is allowed to see. Secret client ids and
  * the DM key never leave the server except the DM key for the DM.
  */
-const ROLE_ORDER = { dm: 0, screen: 1, player: 2 };
+const ROLE_ORDER = { dm: 0, dmmap: 1, screen: 2, player: 3 };
 
 function viewFor(room, clientId, isOnline = () => false) {
   const me = room.members[clientId];
@@ -1235,9 +1281,10 @@ function viewFor(room, clientId, isOnline = () => false) {
     },
     yourRoll: room.combat.phase === 'rolling' && (room.combat.queue || [])[0] === me.id,
     map: room.map
-      ? { url: room.map.url, kind: room.map.kind, imageId: room.map.imageId || null, strokes: room.map.strokes, draft: room.map.draft || null }
+      ? { url: room.map.url, kind: room.map.kind, imageId: room.map.imageId || null, strokes: room.map.strokes, draft: room.map.draft || null, view: room.map.view || null }
       : { url: '', kind: 'page', strokes: [] },
-    canMap: me.role === 'dm' || me.role === 'screen',
+    canMap: me.role === 'dm' || me.role === 'screen' || me.role === 'dmmap',
+    leadsMap: me.role === 'dm' || me.role === 'dmmap',
     yourTurn,
     settings: { ...room.settings, displayView: room.settings.displayView || 'auto' },
     log: room.log
@@ -1274,6 +1321,7 @@ return {
   setMap,
   addStroke,
   setDraft,
+  setMapView,
   setDisplayView,
   setMapImage,
   mapImageChunk,

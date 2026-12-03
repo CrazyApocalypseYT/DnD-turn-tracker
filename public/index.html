@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
-  <link rel="stylesheet" href="style.css?v=2026-11-28a" />
+  <link rel="stylesheet" href="style.css?v=2026-12-03a" />
 </head>
 <body>
   <div id="flash" aria-hidden="true"></div>
@@ -41,6 +41,8 @@
               <span>DM key</span>
               <input id="lobby-dmkey" maxlength="8" autocapitalize="characters" autocomplete="off" placeholder="Shown to the DM in the room" />
             </label>
+            <p class="muted small">With the key, “Join as player” makes this device the DM. Or use it as a second DM screen just for the map:</p>
+            <button id="btn-join-dmmap" class="btn accent wide" type="button">🗺️ Join as DM map</button>
           </details>
           <button id="btn-join" class="btn primary wide">Join as player</button>
           <button id="btn-join-screen" class="btn ghost wide join-screen">📺 Join as table display</button>
@@ -142,6 +144,18 @@
         <span id="mv-turn" class="mv-turn"></span>
         <span class="spacer"></span>
         <span id="mv-room" class="mv-room"></span>
+        <span id="mv-dm-tools" class="mv-dm-tools" hidden>
+          <button id="mv-link" class="btn small" type="button" title="Show a map from a link">🔗 Link</button>
+          <label class="btn small file-btn" title="Upload a picture of the map">📷 Image<input id="mv-file" type="file" accept="image/*" hidden /></label>
+          <button id="mv-remove" class="btn ghost small" type="button" title="Remove the map">🗑</button>
+          <label class="mv-table" title="What the table display shows">📺
+            <select id="mv-table-view">
+              <option value="auto">Auto</option>
+              <option value="battle">⚔️ Battle</option>
+              <option value="map">🗺️ Map</option>
+            </select>
+          </label>
+        </span>
         <button id="mv-battle" class="btn small" type="button" hidden>⚔️ Battle view</button>
         <button id="mv-close" class="btn small" type="button" hidden>✕ Close</button>
       </header>
@@ -521,12 +535,12 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=2026-11-28a"></script>
+  <script src="config.js?v=2026-12-03a"></script>
   <script src="vendor/peerjs.min.js"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="shared/rooms.js?v=2026-11-28a"></script>
-  <script src="shared/hub.js?v=2026-11-28a"></script>
-  <script src="net.js?v=2026-11-28a"></script>
-  <script src="app.js?v=2026-11-28a"></script>
+  <script src="shared/rooms.js?v=2026-12-03a"></script>
+  <script src="shared/hub.js?v=2026-12-03a"></script>
+  <script src="net.js?v=2026-12-03a"></script>
+  <script src="app.js?v=2026-12-03a"></script>
 </body>
 </html>

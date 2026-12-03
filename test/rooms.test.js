@@ -571,3 +571,49 @@ test('what the table display shows (auto / battle / map) is set by the DM or the
   assert.throws(() => g.setDisplayView(room, 'p1', { view: 'map' }), /Only the DM/);
   assert.throws(() => g.setDisplayView(room, 'dm-secret', { view: 'cinema' }), /Unknown view/);
 });
+
+test('a second DM device can join as the "DM map": map powers only, the DM phone stays DM', () => {
+  const room = setup();
+  assert.throws(() => g.joinRoom(room, 'laptop', 'DM laptop', undefined, { dmmap: true }), /DM key/);
+  assert.throws(() => g.joinRoom(room, 'laptop', 'DM laptop', 'WRONG1', { dmmap: true }), /Wrong DM key/);
+  g.joinRoom(room, 'laptop', 'DM laptop', room.dmKey, { dmmap: true });
+  assert.equal(room.members.laptop.role, 'dmmap');
+  assert.equal(room.members['dm-secret'].role, 'dm', 'the DM phone keeps the DM role');
+  const v = g.viewFor(room, 'laptop');
+  assert.deepEqual([v.canMap, v.leadsMap, v.dmKey, v.yourTurn], [true, true, undefined, false]);
+  // it can run the map...
+  g.setMap(room, 'laptop', { url: 'https://example.com/map.png' });
+  g.addStroke(room, 'laptop', { points: [[0.1, 0.1], [0.2, 0.2]] });
+  g.setDisplayView(room, 'laptop', { view: 'map' });
+  // ...but not the fight
+  assert.throws(() => g.saveCombatant(room, 'laptop', { type: 'pc', name: 'X', hpMax: 5 }), /only handles the map/);
+  const [gob] = g.saveCombatant(room, 'dm-secret', { type: 'enemy', name: 'Goblin', hpMax: 7 });
+  assert.throws(() => g.changeHp(room, 'laptop', { targetId: gob.id, amount: 1, mode: 'damage' }), /only handles the map/);
+  assert.throws(() => g.addCondition(room, 'laptop', { id: gob.id, condition: { preset: 'prone' } }), /only handles the map/);
+  // a device with characters can't become the DM map
+  g.saveCombatant(room, 'p1', { type: 'pc', name: 'Aria', hpMax: 20 });
+  assert.throws(() => g.joinRoom(room, 'p1', 'Alice', room.dmKey, { dmmap: true }), /has characters/);
+  // it isn't asked to roll initiative
+  g.startCombat(room, 'dm-secret', { roll: true });
+  assert.ok(!g.viewFor(room, 'laptop').combat.rollers.some((r) => r.name === 'DM laptop'));
+});
+
+test('the DM (or the DM map) leads the map view; everyone gets it; a new map starts fitted', () => {
+  const room = setup();
+  g.joinRoom(room, 'laptop', 'DM laptop', room.dmKey, { dmmap: true });
+  g.setMap(room, 'dm-secret', { url: 'https://example.com/map.png' });
+  assert.equal(g.viewFor(room, 'p1').map.view, null);
+  g.setMapView(room, 'laptop', { z: 3, cx: 0.25, cy: 0.75 });
+  const v1 = g.viewFor(room, 'p1').map.view;
+  assert.deepEqual([v1.z, v1.cx, v1.cy, v1.seq], [3, 0.25, 0.75, 1]);
+  assert.equal(v1.by, room.members.laptop.id);
+  g.setMapView(room, 'dm-secret', { z: 99, cx: -1, cy: 'x' });
+  const v2 = g.viewFor(room, 'p1').map.view;
+  assert.deepEqual([v2.z, v2.cx, v2.cy, v2.seq], [8, 0, 0.5, 2], 'values are clamped');
+  assert.throws(() => g.setMapView(room, 'p1', { z: 2 }), /Only the DM/);
+  g.joinRoom(room, 'tab', 'Table', undefined, { screen: true });
+  assert.throws(() => g.setMapView(room, 'tab', { z: 2 }), /Only the DM/, 'the table display follows, it does not lead');
+  g.setMap(room, 'dm-secret', { url: 'https://example.com/other.png' });
+  assert.equal(g.viewFor(room, 'p1').map.view, null, 'a new map starts fitted');
+  assert.ok(!room.log.some((l) => /view/i.test(l.text) && !/table/i.test(l.text)), 'view changes are not logged');
+});
