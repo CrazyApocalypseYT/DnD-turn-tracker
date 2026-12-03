@@ -672,3 +672,15 @@ body.map-view-open { overflow: hidden; }
   .map-view .map-note { display: none; }
 }
 .map-frame img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+
+/* ======================= DM map device + following the DM's view ======================= */
+.follow-btn { background: var(--accent); color: #1d1606; border-color: var(--accent); }
+.mv-dm-tools { display: inline-flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
+.mv-table { display: inline-flex; align-items: center; gap: 0.25rem; font-weight: 700; }
+.mv-table select { width: auto; padding: 0.3rem 0.4rem; }
+/* the DM map device: the map view sits under the top bar (room code, sound, leave) */
+body.dmmap-mode .map-view { top: 3.6rem; }
+body.dmmap-mode .map-view .map-stage { width: min(100%, calc((100vh - 12rem) * 16 / 9)); }
+@media (max-height: 520px) {
+  body.dmmap-mode .map-view .map-stage { width: min(calc(100% - 5rem), calc((100vh - 7rem) * 16 / 9)); }
+}
